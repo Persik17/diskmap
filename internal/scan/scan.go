@@ -292,7 +292,6 @@ func (w *walker) walk(node *Node) {
 			w.walk(child)
 		}
 	}
-
 }
 
 func (w *walker) skip(path string, err error) {
@@ -375,22 +374,32 @@ type topFiles struct {
 	mu    sync.Mutex
 	n     int
 	items []File
-	min   int64
+
+	// full and min mirror the locked state so that the common case, a file
+	// smaller than everything already kept, can be rejected without taking
+	// the mutex. On a tree of two million files almost every one loses, and
+	// the mutex is the whole cost of finding that out.
+	//
+	// Atomics rather than plain fields: reading len(items) and min outside
+	// the lock while another goroutine appends to the slice is a data race,
+	// and it is the kind that works on every machine it is tested on. The
+	// race detector in CI caught it; a Windows box without a C compiler
+	// cannot run that detector, which is exactly why the job exists.
+	full atomic.Bool
+	min  atomic.Int64
 }
 
 func newTopFiles(n int) *topFiles { return &topFiles{n: n} }
 
 func (t *topFiles) offer(f File) {
-	// Checked before the lock: on a tree of a million files almost every
-	// one loses, and taking a mutex to find that out is the whole cost.
-	if len(t.items) >= t.n && f.Size <= t.min {
+	if t.full.Load() && f.Size <= t.min.Load() {
 		return
 	}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if len(t.items) >= t.n && f.Size <= t.min {
+	if len(t.items) >= t.n && f.Size <= t.min.Load() {
 		return
 	}
 
@@ -399,7 +408,9 @@ func (t *topFiles) offer(f File) {
 	if len(t.items) > t.n {
 		t.items = t.items[:t.n]
 	}
-	t.min = t.items[len(t.items)-1].Size
+
+	t.full.Store(len(t.items) >= t.n)
+	t.min.Store(t.items[len(t.items)-1].Size)
 }
 
 func (t *topFiles) sorted() []File {

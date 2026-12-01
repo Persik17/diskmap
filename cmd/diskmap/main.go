@@ -136,7 +136,7 @@ func print(w io.Writer, res app.Result, topFiles int) {
 	rep := res.Report
 
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  "+rep.Root)
+	fmt.Fprintln(w, "  "+title(res))
 	fmt.Fprintln(w, "  "+strings.Repeat("─", 74))
 	fmt.Fprintf(w, "  %-12s %s in %s files, %s folders, %.1fs\n",
 		"measured", humanBytes(rep.Total), count(rep.Files), count(rep.Dirs),

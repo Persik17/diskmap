@@ -435,3 +435,37 @@ func TestTrimAtZeroDepthFoldsEverythingIntoTheRoot(t *testing.T) {
 		t.Errorf("root Own = %d, want 500", res.Root.Own)
 	}
 }
+
+func TestTopFilesIsSafeForConcurrentUse(t *testing.T) {
+	t.Parallel()
+
+	top := newTopFiles(10)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(base int) {
+			defer wg.Done()
+			for j := 0; j < 200; j++ {
+				top.offer(File{Path: "f", Size: int64(base*200 + j)})
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	// The point is the race detector, not the contents: the fast path
+	// reads state that the locked path writes, and getting that wrong is
+	// invisible everywhere except under -race.
+	got := top.sorted()
+	if len(got) != 10 {
+		t.Fatalf("kept %d files, want 10", len(got))
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i-1].Size < got[i].Size {
+			t.Fatal("kept files are not sorted descending")
+		}
+	}
+	if got[0].Size != 16*200-1 {
+		t.Errorf("largest = %d, want %d", got[0].Size, 16*200-1)
+	}
+}
