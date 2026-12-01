@@ -21,7 +21,6 @@ import (
 	"syscall"
 
 	"github.com/Persik17/diskmap/internal/app"
-	"github.com/Persik17/diskmap/internal/report"
 	"github.com/Persik17/diskmap/internal/scan"
 )
 
@@ -80,21 +79,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	}
 
-	path := strings.TrimSpace(fs.Arg(0))
-	if path == "" {
-		if s := app.Suggestions(); len(s) > 0 {
-			path = s[0]
-			fmt.Fprintln(stderr, "no folder given, scanning", path)
-		} else {
-			fmt.Fprintln(stderr, "error: no folder given")
-			return exitError
-		}
+	// No argument means the whole machine, which is the question people
+	// actually arrive with.
+	var roots []string
+	if p := strings.TrimSpace(fs.Arg(0)); p != "" {
+		roots = []string{p}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	req := app.Request{Path: path, MaxDepth: depth, TopDirs: top, TopFiles: files}
+	req := app.Request{Roots: roots, MaxDepth: depth, TopDirs: top, TopFiles: files}
 	if !quiet {
 		req.Progress = progressTo(stderr)
 	}
@@ -113,7 +108,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(struct {
 			Version string `json:"version"`
-			report.Report
+			app.Result
 		}{version, rep}); err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return exitError
@@ -137,7 +132,9 @@ func progressTo(w io.Writer) func(scan.Progress) {
 	}
 }
 
-func print(w io.Writer, rep report.Report, topFiles int) {
+func print(w io.Writer, res app.Result, topFiles int) {
+	rep := res.Report
+
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "  "+rep.Root)
 	fmt.Fprintln(w, "  "+strings.Repeat("─", 74))
@@ -200,6 +197,13 @@ func print(w io.Writer, rep report.Report, topFiles int) {
 		}
 	}
 	fmt.Fprintln(w)
+}
+
+func title(res app.Result) string {
+	if len(res.Volumes) > 1 || res.Report.Root == "" {
+		return "THIS MACHINE"
+	}
+	return res.Report.Root
 }
 
 func bar(pct float64, cells int) string {

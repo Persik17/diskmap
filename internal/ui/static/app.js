@@ -266,6 +266,34 @@ function render() {
   renderSkipped(current);
 }
 
+function renderDrives(volumes) {
+  const host = $("drivelist");
+  host.replaceChildren();
+  if (!volumes?.length) {
+    $("drives").hidden = true;
+    return;
+  }
+
+  for (const v of volumes) {
+    const pct = v.total ? (v.used / v.total) * 100 : 0;
+    // Under a tenth left is the state people come here in, so it is the
+    // one place the interface raises its voice.
+    const tight = v.total && v.free / v.total < 0.1;
+
+    host.append(el("div", { class: "drive" },
+      el("div", { class: "head" },
+        el("div", { class: "name" }, v.path,
+          v.label ? el("small", {}, v.label) : null),
+        el("div", { class: "pc" }, `${pct.toFixed(0)}%`)),
+      el("div", { class: "gauge" + (tight ? " tight" : "") },
+        el("span", { style: `width:${pct}%` })),
+      el("div", { class: "line" },
+        el("span", {}, `${bytes(v.used)} used`),
+        el("span", {}, `${bytes(v.free)} free of ${bytes(v.total)}`))));
+  }
+  $("drives").hidden = false;
+}
+
 function renderStats(rep) {
   const stat = (n, k, sub) => el("div", { class: "stat" },
     el("div", { class: "n" }, n),
@@ -273,14 +301,27 @@ function renderStats(rep) {
     sub ? el("div", { class: "sub" }, sub) : null);
 
   const pct = rep.total ? ((rep.reclaimable / rep.total) * 100).toFixed(0) : "0";
+  const title = rep.root || (current?.volumes?.length > 1 ? "This machine" : "Scan");
 
-  out.append(el("section", { class: "block" },
-    el("h2", {}, shortPath(rep.root, 80)),
+  const card = el("section", { class: "block" },
+    el("h2", {}, shortPath(title, 80)),
     el("div", { class: "stats" },
       stat(bytes(rep.total), "measured", `${count(rep.files)} files in ${count(rep.dirs)} folders`),
       stat(bytes(rep.reclaimable), "recoverable", `${pct}% of what was measured`),
-      stat((rep.duration / 1e9).toFixed(1) + "s", "scan time",
-        rep.partial ? "stopped early, totals are partial" : "complete"))));
+      stat(Math.round(rep.duration / 1e9) + "s", "scan time",
+        rep.partial ? "stopped early, totals are partial" : "complete")));
+
+  // The gap between what the drives report as used and what the walk could
+  // read is permission, not absence, and saying so beats quietly showing
+  // the smaller number.
+  if (current?.volume_used) {
+    const cov = (rep.total / current.volume_used) * 100;
+    card.append(el("p", { class: "muted small coverage" },
+      `This accounts for ${cov.toFixed(0)}% of the ${bytes(current.volume_used)} `
+      + `the drives report as used. The rest is folders this account cannot read.`));
+  }
+
+  out.append(card);
 }
 
 function renderCategories(rep) {
@@ -393,18 +434,19 @@ function table(headers, rows) {
 
 // ---------------------------------------------------------------- driving
 
-async function start(ev) {
+async function start(ev, pathOverride) {
   ev?.preventDefault();
 
-  const p = $("path").value.trim();
-  if (!p) return;
+  // No path means the whole machine, which is what opening the window does.
+  const p = pathOverride !== undefined ? pathOverride : $("path").value.trim();
 
   out.replaceChildren();
   current = null;
   setRunning(true);
   status.textContent = "scanning…";
 
-  const q = new URLSearchParams({ path: p, depth: $("depth").value });
+  const q = new URLSearchParams({ depth: $("depth").value });
+  if (p) q.set("path", p);
   try {
     const r = await fetch("api/scan?" + q, { method: "POST" });
     const body = await r.json();
@@ -450,6 +492,7 @@ async function tick() {
 
   current = s.report;
   path = [current.tree];
+  renderDrives(current.volumes);
   status.textContent = `${bytes(current.total)} in ${(current.duration / 1e9).toFixed(1)}s`;
   render();
 }
@@ -470,6 +513,7 @@ function setRunning(on) {
   $("progress").hidden = !on;
   $("go").disabled = on;
   $("stop").hidden = !on;
+  $("rescan").hidden = on;
   if (on) {
     $("pline").textContent = "starting…";
     $("pcur").textContent = "";
@@ -502,6 +546,7 @@ window.addEventListener("resize", () => {
 async function boot() {
   $("form").addEventListener("submit", start);
   $("stop").addEventListener("click", stop);
+  $("rescan").addEventListener("click", () => start(null, ""));
   heartbeat();
 
   try {
@@ -509,11 +554,16 @@ async function boot() {
     $("version").textContent = meta.version;
     $("places").replaceChildren(
       ...(meta.suggestions || []).map((p) => el("option", { value: p })));
-    if (meta.suggestions?.length) $("path").value = meta.suggestions[0];
+    // Drawn before anything is scanned: the operating system already knows
+    // how full the drives are, and making the user wait to be told that is
+    // a wasted minute.
+    renderDrives(meta.volumes);
   } catch {
-    /* the page still works without the suggestions */
+    /* the page still works without the overview */
   }
-  $("path").focus();
+
+  // Nobody opened this to answer a question about which folder to look at.
+  start(null, "");
 }
 
 boot();

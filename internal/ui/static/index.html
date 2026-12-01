@@ -11,24 +11,19 @@
 
   <header class="bar">
     <div class="brand">diskmap<span class="muted"> · where the space went</span></div>
-    <div class="muted small" id="version"></div>
+    <div class="barright">
+      <button id="rescan" type="button" class="ghost small" hidden>Rescan</button>
+      <button id="stop" type="button" class="ghost small" hidden>Stop</button>
+      <span class="muted small" id="version"></span>
+    </div>
   </header>
 
-  <form id="form" class="query" autocomplete="off">
-    <div class="field grow">
-      <label for="path">Folder</label>
-      <input id="path" name="path" placeholder="C:\Users\you" spellcheck="false" list="places" required>
-      <datalist id="places"></datalist>
-    </div>
-
-    <div class="field narrow">
-      <label for="depth">Depth</label>
-      <input id="depth" name="depth" type="number" min="1" max="12" step="1" value="6">
-    </div>
-
-    <button id="go" type="submit">Scan</button>
-    <button id="stop" type="button" class="ghost" hidden>Stop</button>
-  </form>
+  <!-- The drives come from the operating system, so they are on screen
+       before the walk has read a single directory. -->
+  <section id="drives" class="block" hidden>
+    <h2>drives</h2>
+    <div id="drivelist" class="drives"></div>
+  </section>
 
   <div id="progress" class="progress" hidden>
     <div class="pulse"></div>
@@ -39,6 +34,22 @@
   </div>
 
   <main id="out"></main>
+
+  <details id="narrow" class="narrow">
+    <summary class="muted small">Measure one folder instead</summary>
+    <form id="form" class="query" autocomplete="off">
+      <div class="field grow">
+        <label for="path">Folder</label>
+        <input id="path" name="path" placeholder="C:\Users\you\Downloads" spellcheck="false" list="places">
+        <datalist id="places"></datalist>
+      </div>
+      <div class="field narrowf">
+        <label for="depth">Depth</label>
+        <input id="depth" name="depth" type="number" min="1" max="12" step="1" value="6">
+      </div>
+      <button id="go" type="submit">Measure</button>
+    </form>
+  </details>
 
   <div id="tip" class="tip" hidden></div>
 

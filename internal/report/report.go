@@ -67,6 +67,14 @@ type Report struct {
 
 // Options tunes the report.
 type Options struct {
+	// MaxDepth limits how deep the displayed tree goes.
+	//
+	// Applied after classification, never before. Trimming first folds the
+	// bytes of every deep directory into a shallow one, which takes that
+	// parent's category with it: at depth two a whole machine reads as
+	// unknown and the recoverable total comes out as zero.
+	MaxDepth int
+
 	// TopDirs is how many directories to list in the flat ranking.
 	TopDirs int
 
@@ -110,6 +118,9 @@ func Build(res *scan.Result, c *classify.Classifier, opt Options) Report {
 	rep.Tree = convert(res.Root, c, classify.Unknown, totals, &flat)
 
 	if rep.Tree != nil {
+		if opt.MaxDepth > 0 {
+			trim(rep.Tree, opt.MaxDepth)
+		}
 		prune(rep.Tree, int64(float64(res.Bytes)*opt.MinShare))
 	}
 
@@ -210,6 +221,22 @@ func convert(
 		}
 	}
 	return e
+}
+
+// trim drops entries deeper than depth. Their bytes are already in the
+// parent's Size and their categories are already counted, so this only
+// decides how much of the tree is drawn.
+func trim(e *Entry, depth int) {
+	if e == nil {
+		return
+	}
+	if e.Depth >= depth {
+		e.Children = nil
+		return
+	}
+	for _, c := range e.Children {
+		trim(c, depth)
+	}
 }
 
 // prune drops directories below the threshold, folding nothing: their bytes

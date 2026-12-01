@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/Persik17/diskmap/internal/app"
-	"github.com/Persik17/diskmap/internal/report"
 	"github.com/Persik17/diskmap/internal/scan"
+	"github.com/Persik17/diskmap/internal/volume"
 )
 
 // Server answers the window.
@@ -33,7 +33,7 @@ type Server struct {
 	mu      sync.Mutex
 	job     *job
 	nextID  int64
-	scanner func(context.Context, app.Request) (report.Report, error)
+	scanner func(context.Context, app.Request) (app.Result, error)
 }
 
 type job struct {
@@ -43,7 +43,7 @@ type job struct {
 	done     bool
 	err      string
 	progress scan.Progress
-	report   report.Report
+	result   app.Result
 	started  time.Time
 }
 
@@ -110,9 +110,12 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMeta(w http.ResponseWriter, _ *http.Request) {
+	// The volumes come back instantly, so the window has the real numbers
+	// on screen before the walk has read a single directory.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":     s.version,
 		"suggestions": app.Suggestions(),
+		"volumes":     volume.List(),
 	})
 }
 
@@ -125,13 +128,13 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 
 	q := r.URL.Query()
 	req := app.Request{
-		Path:     q.Get("path"),
 		MaxDepth: atoiOr(q.Get("depth"), 6),
-		TopDirs:  atoiOr(q.Get("top"), 25),
+		TopDirs:  atoiOr(q.Get("top"), 30),
 	}
-	if req.Path == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": app.ErrNoPath.Error()})
-		return
+	// No path means the whole machine, which is what opening the window
+	// does. A folder is the narrower case, reached by drilling in.
+	if p := strings.TrimSpace(q.Get("path")); p != "" {
+		req.Roots = []string{p}
 	}
 
 	s.mu.Lock()
@@ -141,7 +144,11 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		s.job.cancel()
 	}
 	s.nextID++
-	j := &job{id: s.nextID, path: req.Path, started: time.Now()}
+	label := "this machine"
+	if len(req.Roots) > 0 {
+		label = req.Roots[0]
+	}
+	j := &job{id: s.nextID, path: label, started: time.Now()}
 	ctx, cancel := context.WithCancel(context.Background())
 	j.cancel = cancel
 	s.job = j
@@ -169,7 +176,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			j.err = err.Error()
 			return
 		}
-		j.report = rep
+		j.result = rep
 	}()
 
 	writeJSON(w, http.StatusAccepted, map[string]any{"id": j.id})
@@ -200,7 +207,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	case j.err != "":
 		writeJSON(w, http.StatusOK, map[string]any{"state": "error", "id": j.id, "error": j.err})
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"state": "done", "id": j.id, "report": j.report})
+		writeJSON(w, http.StatusOK, map[string]any{"state": "done", "id": j.id, "report": j.result})
 	}
 }
 

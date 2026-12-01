@@ -87,12 +87,42 @@ func TestStatusIsIdleBeforeAnyScan(t *testing.T) {
 	}
 }
 
-func TestScanRequiresAPath(t *testing.T) {
+func TestScanWithoutAPathMeansTheWholeMachine(t *testing.T) {
 	t.Parallel()
 
-	rec := do(t, NewServer("test"), http.MethodPost, "/api/scan")
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want 400", rec.Code)
+	var got app.Request
+	s := NewServer("test")
+	s.scanner = func(_ context.Context, req app.Request) (app.Result, error) {
+		got = req
+		return app.Result{}, nil
+	}
+
+	// Opening the window asks this question, so it cannot be an error.
+	if rec := do(t, s, http.MethodPost, "/api/scan"); rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202", rec.Code)
+	}
+	waitFor(t, s, "done")
+
+	if len(got.Roots) != 0 {
+		t.Errorf("Roots = %v, want empty so every drive is scanned", got.Roots)
+	}
+}
+
+func TestScanWithAPathNarrowsToIt(t *testing.T) {
+	t.Parallel()
+
+	var got app.Request
+	s := NewServer("test")
+	s.scanner = func(_ context.Context, req app.Request) (app.Result, error) {
+		got = req
+		return app.Result{}, nil
+	}
+
+	do(t, s, http.MethodPost, "/api/scan?path=C:/Users/me/Downloads")
+	waitFor(t, s, "done")
+
+	if len(got.Roots) != 1 || got.Roots[0] != "C:/Users/me/Downloads" {
+		t.Errorf("Roots = %v", got.Roots)
 	}
 }
 
@@ -109,8 +139,8 @@ func TestScanRunsAndReportsDone(t *testing.T) {
 	t.Parallel()
 
 	s := NewServer("test")
-	s.scanner = func(context.Context, app.Request) (report.Report, error) {
-		return report.Report{Root: `C:\x`, Total: 4242}, nil
+	s.scanner = func(context.Context, app.Request) (app.Result, error) {
+		return app.Result{Report: report.Report{Root: `C:\x`, Total: 4242}}, nil
 	}
 
 	if rec := do(t, s, http.MethodPost, "/api/scan?path=C:/x"); rec.Code != http.StatusAccepted {
@@ -128,8 +158,8 @@ func TestScanSurfacesAFailure(t *testing.T) {
 	t.Parallel()
 
 	s := NewServer("test")
-	s.scanner = func(context.Context, app.Request) (report.Report, error) {
-		return report.Report{}, errors.New("access is denied")
+	s.scanner = func(context.Context, app.Request) (app.Result, error) {
+		return app.Result{}, errors.New("access is denied")
 	}
 
 	do(t, s, http.MethodPost, "/api/scan?path=C:/x")
@@ -147,16 +177,16 @@ func TestASecondScanSupersedesTheFirst(t *testing.T) {
 
 	release := make(chan struct{})
 	s := NewServer("test")
-	s.scanner = func(ctx context.Context, req app.Request) (report.Report, error) {
-		if req.Path == "slow" {
+	s.scanner = func(ctx context.Context, req app.Request) (app.Result, error) {
+		if len(req.Roots) > 0 && req.Roots[0] == "slow" {
 			select {
 			case <-release:
 			case <-ctx.Done():
-				return report.Report{}, ctx.Err()
+				return app.Result{}, ctx.Err()
 			}
-			return report.Report{Root: "slow"}, nil
+			return app.Result{Report: report.Report{Root: "slow"}}, nil
 		}
-		return report.Report{Root: "fast", Total: 7}, nil
+		return app.Result{Report: report.Report{Root: "fast", Total: 7}}, nil
 	}
 
 	do(t, s, http.MethodPost, "/api/scan?path=slow")
@@ -177,10 +207,10 @@ func TestCancelStopsAScan(t *testing.T) {
 
 	started := make(chan struct{})
 	s := NewServer("test")
-	s.scanner = func(ctx context.Context, _ app.Request) (report.Report, error) {
+	s.scanner = func(ctx context.Context, _ app.Request) (app.Result, error) {
 		close(started)
 		<-ctx.Done()
-		return report.Report{}, ctx.Err()
+		return app.Result{}, ctx.Err()
 	}
 
 	do(t, s, http.MethodPost, "/api/scan?path=C:/x")
@@ -197,10 +227,10 @@ func TestCloseStopsAScanInFlight(t *testing.T) {
 
 	started := make(chan struct{})
 	s := NewServer("test")
-	s.scanner = func(ctx context.Context, _ app.Request) (report.Report, error) {
+	s.scanner = func(ctx context.Context, _ app.Request) (app.Result, error) {
 		close(started)
 		<-ctx.Done()
-		return report.Report{}, ctx.Err()
+		return app.Result{}, ctx.Err()
 	}
 
 	do(t, s, http.MethodPost, "/api/scan?path=C:/x")

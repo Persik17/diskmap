@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	"github.com/Persik17/diskmap/internal/classify"
 	"github.com/Persik17/diskmap/internal/report"
 	"github.com/Persik17/diskmap/internal/scan"
+	"github.com/Persik17/diskmap/internal/volume"
 )
 
 func seed(t *testing.T) string {
@@ -37,13 +37,13 @@ func seed(t *testing.T) string {
 func TestRunClassifiesAndTotals(t *testing.T) {
 	t.Parallel()
 
-	rep, err := Run(context.Background(), Request{Path: seed(t)})
+	rep, err := Run(context.Background(), Request{Roots: []string{seed(t)}})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
-	if rep.Total != 56000 {
-		t.Errorf("Total = %d, want 56000", rep.Total)
+	if rep.Report.Total != 56000 {
+		t.Errorf("Total = %d, want 56000", rep.Report.Total)
 	}
 
 	// No assertion on the exact reclaimable figure here. On Windows a
@@ -52,16 +52,16 @@ func TestRunClassifiesAndTotals(t *testing.T) {
 	// from an ancestor the test did not choose. What the categories are is
 	// checked below on paths the test controls; what matters here is that
 	// they add up.
-	if rep.Reclaimable <= 0 || rep.Reclaimable > rep.Total {
-		t.Errorf("Reclaimable = %d, out of range for a total of %d", rep.Reclaimable, rep.Total)
+	if rep.Report.Reclaimable <= 0 || rep.Report.Reclaimable > rep.Report.Total {
+		t.Errorf("Reclaimable = %d, out of range for a total of %d", rep.Report.Reclaimable, rep.Report.Total)
 	}
 
 	var sum int64
-	for _, c := range rep.Categories {
+	for _, c := range rep.Report.Categories {
 		sum += c.Size
 	}
-	if sum != rep.Total {
-		t.Errorf("categories sum to %d, total is %d", sum, rep.Total)
+	if sum != rep.Report.Total {
+		t.Errorf("categories sum to %d, total is %d", sum, rep.Report.Total)
 	}
 }
 
@@ -73,32 +73,55 @@ func TestRunCategoriesSumAtEveryDepth(t *testing.T) {
 	// Trimming the tree for display must not lose bytes from the category
 	// breakdown. This is the invariant a real bug broke.
 	for depth := 1; depth <= 6; depth++ {
-		rep, err := Run(context.Background(), Request{Path: root, MaxDepth: depth})
+		rep, err := Run(context.Background(), Request{Roots: []string{root}, MaxDepth: depth})
 		if err != nil {
 			t.Fatalf("depth %d: %v", depth, err)
 		}
 		var sum int64
-		for _, c := range rep.Categories {
+		for _, c := range rep.Report.Categories {
 			sum += c.Size
 		}
-		if sum != rep.Total {
-			t.Errorf("depth %d: categories sum to %d, total is %d", depth, sum, rep.Total)
+		if sum != rep.Report.Total {
+			t.Errorf("depth %d: categories sum to %d, total is %d", depth, sum, rep.Report.Total)
 		}
 	}
 }
 
-func TestRunRejectsEmptyPath(t *testing.T) {
+func TestNoRootsMeansEveryVolume(t *testing.T) {
 	t.Parallel()
 
-	if _, err := Run(context.Background(), Request{Path: "   "}); !errors.Is(err, ErrNoPath) {
-		t.Errorf("error = %v, want ErrNoPath", err)
+	// Deliberately not calling Run with no roots: that scans every drive
+	// on the machine and takes minutes. What matters here is that the
+	// default resolves to the volumes rather than to an error, and the
+	// resolution itself is cheap to check.
+	if len(clean(nil)) != 0 {
+		t.Error("clean(nil) invented a root")
+	}
+	if len(clean([]string{"  ", ""})) != 0 {
+		t.Error("blank entries became roots")
+	}
+
+	vols := volume.List()
+	if len(vols) == 0 {
+		t.Skip("no fixed volumes reported on this machine")
+	}
+	for _, v := range vols {
+		if v.Path == "" {
+			t.Error("a volume with no path would be scanned as the current directory")
+		}
+		if v.Total == 0 {
+			t.Errorf("volume %s reports no size", v.Path)
+		}
+		if v.Used+v.Free != v.Total {
+			t.Errorf("volume %s: used %d plus free %d is not total %d", v.Path, v.Used, v.Free, v.Total)
+		}
 	}
 }
 
 func TestRunRejectsMissingPath(t *testing.T) {
 	t.Parallel()
 
-	if _, err := Run(context.Background(), Request{Path: filepath.Join(t.TempDir(), "nope")}); err == nil {
+	if _, err := Run(context.Background(), Request{Roots: []string{filepath.Join(t.TempDir(), "nope")}}); err == nil {
 		t.Error("Run accepted a path that does not exist")
 	}
 }
@@ -109,11 +132,11 @@ func TestRunCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	rep, err := Run(ctx, Request{Path: seed(t)})
+	rep, err := Run(ctx, Request{Roots: []string{seed(t)}})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if !rep.Partial {
+	if !rep.Report.Partial {
 		t.Error("a cancelled scan was not marked partial")
 	}
 }
@@ -124,7 +147,7 @@ func TestRunReportsProgress(t *testing.T) {
 	// The only requirement is that passing a callback is safe, which under
 	// -race is the thing worth checking.
 	if _, err := Run(context.Background(), Request{
-		Path:     seed(t),
+		Roots:    []string{seed(t)},
 		Progress: func(scan.Progress) {},
 	}); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -184,7 +207,7 @@ func TestClassificationVocabularyIsStable(t *testing.T) {
 func TestRunClassifiesTheTreeItBuilt(t *testing.T) {
 	t.Parallel()
 
-	rep, err := Run(context.Background(), Request{Path: seed(t), MinShare: 0})
+	rep, err := Run(context.Background(), Request{Roots: []string{seed(t)}, MinShare: 0})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -205,7 +228,7 @@ func TestRunClassifiesTheTreeItBuilt(t *testing.T) {
 			walk(c)
 		}
 	}
-	walk(rep.Tree)
+	walk(rep.Report.Tree)
 
 	for name, cat := range want {
 		got, ok := seen[name]
