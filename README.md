@@ -2,15 +2,22 @@
 
 Where the space went, and how much of it is worth having back.
 
-`diskmap` measures a folder, classifies every directory it finds, and shows
-the result as a treemap. It never deletes, moves or changes anything: the
-output is something to act on by hand.
+`diskmap` opens on the whole machine. It finds the fixed drives itself, reads
+how full they are from the operating system, measures them, and shows the
+result as a treemap with every directory classified. It never deletes, moves
+or changes anything: the output is something to act on by hand.
+
+There is no folder to pick and no depth to choose before it will tell you
+anything. A tool that opens by asking which folder to look at has handed the
+user back the question they arrived with.
 
 ```
-  C:\Users\you
-  ──────────────────────────────────────────────────────────────────────
-  measured     214 GB in 1 284 991 files, 182 044 folders, 41.2s
-  recoverable  38.6 GB  (18%)
+  C:\     Windows      469 GB used of  511 GB   92%  ██████████████████
+  D:\     KINGSTON     420 GB used of 1000 GB   42%  ████████
+
+  measured     720 GB in 2 468 808 files, 510 087 folders, 28s
+  covered      81% of what the drives report as used
+  recoverable  73.4 GB  (10%)
 
   WHAT IT IS
   ──────────────────────────────────────────────────────────────────────
@@ -100,6 +107,15 @@ tell.
 
 ## Design
 
+### Classify first, then trim
+
+The tree is cut to the display depth only after every directory has a
+category of its own. Doing it the other way folds the bytes of each deep
+directory into a shallow one and takes that parent's category with them: at
+depth two a whole machine reads as unknown and the recoverable total comes
+out as zero. The difference between "nothing to reclaim" and "73 GB" was the
+order of those two steps.
+
 ### Every byte belongs to exactly one category
 
 A directory inherits its parent's category unless it matched a rule of its
@@ -112,6 +128,14 @@ This is checked by a test rather than assumed, and it is also how a real bug
 was found: trimming the tree to a display depth dropped deep directories
 without folding their bytes upward, so the categories quietly stopped summing
 to the total.
+
+### The drives are asked, not guessed
+
+Volume sizes come from the operating system through `GetDiskFreeSpaceExW`, so
+they are on screen before the walk has read a directory. They are also the
+honest check on the walk: a scan measures only what it is allowed to read, so
+the report says what share of the drives' used space it accounted for. The
+gap is permission, not absence.
 
 ### Bounded concurrency
 
@@ -139,6 +163,10 @@ the report says the totals are a floor.
   per file for a number nobody acts on differently.
 - **Hard links are counted once per link.** Deduplicating them needs file
   identity from the OS, which is a syscall per file on Windows.
+- **A full-tree walk, not the MFT.** The fastest Windows scanners read the
+  NTFS master file table directly off the volume and finish a drive in
+  seconds rather than tens of seconds. That needs administrator rights and
+  raw volume access, and this runs as whoever started it.
 - **It never deletes anything.** Not an oversight. A cleaner that is wrong
   once costs more than it ever saved, and the categories here are heuristics.
   Use the list.
