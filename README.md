@@ -1,5 +1,9 @@
 # diskmap
 
+[![ci](https://github.com/Persik17/diskmap/actions/workflows/ci.yml/badge.svg)](https://github.com/Persik17/diskmap/actions/workflows/ci.yml)
+[![go report](https://goreportcard.com/badge/github.com/Persik17/diskmap)](https://goreportcard.com/report/github.com/Persik17/diskmap)
+[![license](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
+
 Where the space went, and how much of it is worth having back.
 
 `diskmap` opens on the whole machine. It finds the fixed drives itself, reads
@@ -21,11 +25,11 @@ user back the question they arrived with.
 
   WHAT IT IS
   ──────────────────────────────────────────────────────────────────────
-    data            121 GB   56.5%  █████████████
-    system           54 GB   25.2%  ██████
-  + rebuildable      26 GB   12.1%  ██
-  + cache            12 GB    5.7%  █
-    unknown         1.0 GB    0.5%
+    unknown         422 GB   58.7%  ██████████████
+    system          192 GB   26.6%  ██████
+  + rebuildable    42.7 GB    5.9%  █
+    data           32.4 GB    4.5%  █
+  + cache          30.7 GB    4.3%  █
 
   + is recoverable: cache and rebuildable only, never data or system.
 ```
@@ -86,10 +90,10 @@ directory sizes.
 ## Usage
 
 ```sh
-diskmap                        # your home folder
-diskmap C:\Users\you\AppData
+diskmap                         # every fixed drive
+diskmap C:\Users\you\AppData    # one folder instead
 diskmap -depth 3 -top 40 D:\
-diskmap -json ~ | jq '.categories'
+diskmap -json | jq '.categories'
 ```
 
 | Flag | Default | Meaning |
@@ -167,6 +171,10 @@ the report says the totals are a floor.
   NTFS master file table directly off the volume and finish a drive in
   seconds rather than tens of seconds. That needs administrator rights and
   raw volume access, and this runs as whoever started it.
+- **A lot of a real disk is unknown, and that is deliberate.** Game
+  libraries, virtual machine images and installed applications match no
+  rule, and inventing one to make the chart look tidier would be guessing
+  about somebody's files.
 - **It never deletes anything.** Not an oversight. A cleaner that is wrong
   once costs more than it ever saved, and the categories here are heuristics.
   Use the list.
