@@ -1,0 +1,82 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          check-latest: true
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "these files are not gofmt'd:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: vet
+        run: go vet ./...
+
+      - name: test
+        run: go test ./...
+
+      # The race detector needs cgo, which is why this runs here rather than
+      # on the Windows machine this was written on: no C compiler there.
+      - name: race
+        run: go test -race ./...
+
+      - name: cover
+        run: |
+          go test -coverprofile=cover.out ./...
+          go tool cover -func=cover.out | tail -n 1
+
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goos: [linux, windows, darwin]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          check-latest: true
+
+      - name: build
+        env:
+          GOOS: ${{ matrix.goos }}
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath ./cmd/diskmap
+          go build -trimpath ./cmd/diskmap-app
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          check-latest: true
+
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          # Pinned: v1 and v2 of golangci-lint use incompatible config
+          # schemas, so "latest" breaks the build the day it crosses over.
+          version: v1.64.8

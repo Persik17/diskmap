@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>diskmap</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="bar">
+    <div class="brand">diskmap<span class="muted"> · where the space went</span></div>
+    <div class="muted small" id="version"></div>
+  </header>
+
+  <form id="form" class="query" autocomplete="off">
+    <div class="field grow">
+      <label for="path">Folder</label>
+      <input id="path" name="path" placeholder="C:\Users\you" spellcheck="false" list="places" required>
+      <datalist id="places"></datalist>
+    </div>
+
+    <div class="field narrow">
+      <label for="depth">Depth</label>
+      <input id="depth" name="depth" type="number" min="1" max="12" step="1" value="6">
+    </div>
+
+    <button id="go" type="submit">Scan</button>
+    <button id="stop" type="button" class="ghost" hidden>Stop</button>
+  </form>
+
+  <div id="progress" class="progress" hidden>
+    <div class="pulse"></div>
+    <div class="ptext">
+      <div id="pline" class="mono"></div>
+      <div id="pcur" class="muted small mono"></div>
+    </div>
+  </div>
+
+  <main id="out"></main>
+
+  <div id="tip" class="tip" hidden></div>
+
+  <footer class="muted small">
+    <span>Nothing is deleted or changed. This only measures.</span>
+    <span id="status"></span>
+  </footer>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>

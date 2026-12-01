@@ -1,0 +1,38 @@
+# golangci-lint v1 configuration. The version is pinned in the workflow:
+# v1 and v2 use incompatible schemas, so "latest" is a config break waiting
+# for the day the action starts resolving to the other line.
+
+run:
+  timeout: 3m
+
+linters:
+  enable:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - gocritic
+    - gofmt
+    - govet
+    - ineffassign
+    - misspell
+    - revive
+    - staticcheck
+    - unconvert
+    - unused
+    - whitespace
+
+linters-settings:
+  revive:
+    rules:
+      - name: exported
+  # No locale is set on purpose: the point is to catch typos, not to pick a
+  # side between "behaviour" and "behavior".
+
+issues:
+  # Tests deliberately ignore errors from fixtures and from writes to a
+  # ResponseRecorder, where a failure is not a case worth handling.
+  exclude-rules:
+    - path: _test\.go
+      linters:
+        - errcheck
+        - gocritic
